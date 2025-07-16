@@ -2,9 +2,8 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { useAuthState } from "react-firebase-hooks/auth";
-import { doc, getDoc, setDoc, deleteDoc } from "firebase/firestore";
-import { auth, db } from "@/lib/firebase";
+import { useAuth } from "@/hooks/use-auth";
+import { watchlistService } from "@/app/services/watchlist";
 import { Button } from "@/components/ui/button";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -24,18 +23,17 @@ interface SeriesActionsProps {
 
 export function SeriesActions({ series }: SeriesActionsProps) {
   const router = useRouter();
-  const [user, loading] = useAuthState(auth);
+  const { user } = useAuth();
   const [isInWatchlist, setIsInWatchlist] = useState(false);
   const [processing, setProcessing] = useState(false);
 
   useEffect(() => {
-    if (!user || loading) return;
+    if (!user) return;
 
     const checkWatchlist = async () => {
       try {
-        const docRef = doc(db, "watchlist", `${user.uid}_${series.id}`);
-        const docSnap = await getDoc(docRef);
-        setIsInWatchlist(docSnap.exists());
+        const isInWatchlist = await watchlistService.checkInWatchlist(user.id, series.id.toString());
+        setIsInWatchlist(isInWatchlist);
       } catch (error) {
         console.error("Error checking watchlist:", error);
         toast.error("Failed to check watchlist status");
@@ -43,7 +41,7 @@ export function SeriesActions({ series }: SeriesActionsProps) {
     };
 
     checkWatchlist();
-  }, [user, series.id, loading]);
+  }, [user, series.id]);
 
   const handleWatchNow = () => {
     // Find a trailer video
@@ -71,27 +69,14 @@ export function SeriesActions({ series }: SeriesActionsProps) {
     setProcessing(true);
 
     try {
-      const docRef = doc(db, "watchlist", `${user.uid}_${series.id}`);
-      const docSnap = await getDoc(docRef);
+      const isInWatchlist = await watchlistService.checkInWatchlist(user.id, series.id.toString());
 
-      if (docSnap.exists()) {
-        await deleteDoc(docRef);
+      if (isInWatchlist) {
+        await watchlistService.removeFromWatchlist(user.id, series.id.toString());
         setIsInWatchlist(false);
         toast.success("Removed from watchlist");
       } else {
-        await setDoc(docRef, {
-          userId: user.uid,
-          movieId: series.id,
-          title: series.name,
-          rater: series.vote_average.toFixed(1),
-          releaseDate: series.first_air_date,
-          genre: series.genres,
-          posterPath: series.poster_path,
-          addedAt: new Date(),
-          type: "series",
-          source: "mktv",
-          status: "active"
-        });
+        await watchlistService.addToWatchlist(user.id, series);
         setIsInWatchlist(true);
         toast.success("Added to watchlist");
       }

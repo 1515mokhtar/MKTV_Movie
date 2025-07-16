@@ -102,5 +102,13 @@
     "aboutDescription": "MKTV est une plateforme de streaming de premier plan, offrant une vaste bibliothèque de films et d'émissions de télévision pour tous les âges. Notre mission est d'apporter le meilleur du divertissement sur votre écran, à tout moment et en tout lieu.",
     "subscribeButton": "S'abonner à une Formule",
     "watchFreeButton": "Commencer à Regarder Gratuitement"
+  },
+  "watchlist": {
+    "title": "Ma Watchlist",
+    "searchPlaceholder": "Rechercher dans votre watchlist...",
+    "moviesTab": "Films",
+    "seriesTab": "Séries",
+    "remove": "Retirer",
+    "details": "Détails"
   }
 } 

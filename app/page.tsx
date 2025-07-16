@@ -28,31 +28,6 @@ export default function Home() {
   const [trendingItems, setTrendingItems] = useState<TrendingItem[]>([])
   const [loading, setLoading] = useState(true)
   const { t } = useTranslation('common');
-  const [api, setApi] = useState<CarouselApi>()
-
-  useEffect(() => {
-    if (!api) {
-      return
-    }
-
-    let autoplayInterval: NodeJS.Timeout;
-
-    const startAutoplay = () => {
-      autoplayInterval = setInterval(() => {
-        api.scrollNext();
-      }, 10000);
-    };
-
-    const stopAutoplay = () => {
-      clearInterval(autoplayInterval);
-    };
-
-    // Start autoplay when component mounts or API is set
-    startAutoplay();
-
-    // Stop autoplay when component unmounts
-    return () => stopAutoplay();
-  }, [api]);
 
   useEffect(() => {
     const fetchTrending = async () => {
@@ -72,7 +47,8 @@ export default function Home() {
         )
         const data = await response.json()
         setTrendingItems(data.results.slice(0, 20)) // Fetch top 20 for main carousel
-        console.log("Trending Data:", data.results.slice(0, 20));
+        console.log('Trending Data:', data.results.slice(0, 20));
+        console.log('Trending Data length:', data.results.slice(0, 20).length);
       } catch (error) {
         console.error("Error fetching trending:", error)
       } finally {
@@ -93,38 +69,51 @@ export default function Home() {
             {/* Trending Now Section */}
             <section>
               <h2 className="text-3xl font-bold mb-6">{t('home.trendingNowMoviesSeries') ?? 'Trending Now: Movies & Series'}</h2>
-              <Carousel
-                opts={{
-                  align: "start",
-                  loop: true,
-                }}
-                setApi={setApi}
-                className="w-full"
-              >
-                <CarouselContent>
-                  {trendingItems.map((item) => (
-                    <CarouselItem key={item.id} className="basis-2/3 sm:basis-1/3 md:basis-1/4 lg:basis-1/5 xl:basis-1/6 group relative cursor-pointer" onClick={() => {
-                      if (item.media_type === 'movie') {
-                        router.push(`/movies/${item.id}`);
-                      } else if (item.media_type === 'tv') {
-                        router.push(`/series/${item.id}`);
-                      }
-                    }}>
-                      <div className="relative aspect-[2/3] w-full">
-                        <img
-                          src={`https://image.tmdb.org/t/p/w300${item.poster_path}`}
-                          alt={item.title || item.name}
-                          className="rounded-md object-cover w-full h-full"
-                        />
-                        <div className="absolute inset-0 bg-black bg-opacity-50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity rounded-md">
-                          <h3 className="text-white text-center font-semibold text-lg px-2">{item.title || item.name}</h3>
-                        </div>
-                      </div>
-                    </CarouselItem>
-                  ))}
-                </CarouselContent>
-                <CarouselDots />
-              </Carousel>
+              {/* Duplicate trendingItems if 2 or fewer, for infinite mobile carousel */}
+              {(() => {
+                let displayItems = trendingItems;
+                if (trendingItems.length > 0 && trendingItems.length <= 2) {
+                  while (displayItems.length < 4) {
+                    displayItems = displayItems.concat(trendingItems);
+                  }
+                  displayItems = displayItems.slice(0, 4);
+                }
+                return (
+                  <Carousel
+                    opts={{
+                      align: "start",
+                      loop: true,
+                    }}
+                    className="w-full"
+                    itemsPerSlide={2}
+                  >
+                    <CarouselContent>
+                      {displayItems.map((item, idx) => (
+                        // Use idx as key if duplicating
+                        <CarouselItem key={item.id + '-' + idx} className="basis-1/2 sm:basis-1/3 md:basis-1/4 lg:basis-1/5 xl:basis-1/6 group relative cursor-pointer" onClick={() => {
+                          if (item.media_type === 'movie') {
+                            router.push(`/movies/${item.id}`);
+                          } else if (item.media_type === 'tv') {
+                            router.push(`/series/${item.id}`);
+                          }
+                        }}>
+                          <div className="relative aspect-[2/3] w-full">
+                            <img
+                              src={`https://image.tmdb.org/t/p/w300${item.poster_path}`}
+                              alt={item.title || item.name}
+                              className="rounded-md object-cover w-full h-full"
+                            />
+                            <div className="absolute inset-0 bg-black bg-opacity-50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity rounded-md">
+                              <h3 className="text-white text-center font-semibold text-lg px-2">{item.title || item.name}</h3>
+                            </div>
+                          </div>
+                        </CarouselItem>
+                      ))}
+                    </CarouselContent>
+                    <div className="hidden sm:block"><CarouselDots /></div>
+                  </Carousel>
+                );
+              })()}
             </section>
 
             {/* Category Tabs */}

@@ -9,6 +9,7 @@ import type React from "react"
 import { cn } from "@/lib/utils"
 import { Toaster } from "@/components/ui/sonner"
 import dynamic from 'next/dynamic'
+import LoginPopupWrapper from "@/components/LoginPopupWrapper"
 
 // Dynamically import I18nProvider with ssr: false
 const DynamicI18nProvider = dynamic(() => import('@/app/i18n-provider').then(mod => mod.I18nProvider), {
@@ -32,6 +33,24 @@ export const metadata: Metadata = {
   },
 }
 
+function AppContent({ children }: { children: React.ReactNode }) {
+  return (
+    <AuthProvider>
+      <DynamicI18nProvider>
+        <div className="relative min-h-screen">
+          <div className="absolute inset-0 bg-[url('/grid.svg')] bg-center [mask-image:linear-gradient(180deg,white,rgba(255,255,255,0))]" />
+          <div className="relative">
+            <Header />
+            <main>{children}</main>
+            <Footer />
+          </div>
+        </div>
+        <LoginPopupWrapper />
+      </DynamicI18nProvider>
+    </AuthProvider>
+  )
+}
+
 export default function RootLayout({
   children,
 }: {
@@ -45,18 +64,9 @@ export default function RootLayout({
         inter.variable,
       )}>
         <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
-          <AuthProvider>
-            <DynamicI18nProvider>
-              <div className="relative min-h-screen">
-                <div className="absolute inset-0 bg-[url('/grid.svg')] bg-center [mask-image:linear-gradient(180deg,white,rgba(255,255,255,0))]" />
-                <div className="relative">
-                  <Header />
-                  <main>{children}</main>
-                  <Footer />
-                </div>
-              </div>
-            </DynamicI18nProvider>
-          </AuthProvider>
+          <AppContent>
+            {children}
+          </AppContent>
           <Toaster position="bottom-right" />
         </ThemeProvider>
       </body>

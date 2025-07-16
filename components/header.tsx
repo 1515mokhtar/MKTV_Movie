@@ -26,9 +26,6 @@ import Link from "next/link"
 import { useState, useRef, type FormEvent, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { useAuth } from "@/app/contexts/AuthContext"
-import { addDoc, collection, doc, serverTimestamp, updateDoc } from "firebase/firestore"
-import { signOut } from "firebase/auth"
-import { auth, db } from "@/lib/firebase"
 import Image from "next/image"
 import { useTranslation } from 'react-i18next';
 
@@ -55,9 +52,8 @@ export function Header({ onSearch, initialSearchResults }: HeaderProps) {
   const [isSearchFocused, setIsSearchFocused] = useState(false)
   const wrapperRef = useRef<HTMLDivElement>(null)
   const router = useRouter()
-  const authContext = useAuth();
-  const user = authContext?.user;
-  const authLoading = authContext?.loading;
+  const { user, logout, loading: authLoading } = useAuth();
+  console.log('HEADER user:', user, 'authLoading:', authLoading);
   const { t, i18n } = useTranslation('common');
 
   
@@ -199,7 +195,7 @@ export function Header({ onSearch, initialSearchResults }: HeaderProps) {
 
   const handleLogout = async () => {
     try {
-      await signOut(auth)
+      await logout()
       router.push("/")
     } catch (error) {
       console.error("Error signing out:", error)
@@ -334,7 +330,6 @@ export function Header({ onSearch, initialSearchResults }: HeaderProps) {
             <div className="w-8 h-8 rounded-full bg-muted animate-pulse"></div>
           ) : (
             <>
-              {/* Profile dropdown for authenticated users */}
               {user ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -344,6 +339,9 @@ export function Header({ onSearch, initialSearchResults }: HeaderProps) {
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-56">
+                    <div className="px-4 py-3 border-b">
+                      <div className="font-semibold text-base">{user.name}</div>
+                    </div>
                     <DropdownMenuItem asChild>
                       <Link href="/profile" className="cursor-pointer">
                         {t('header.profile')}
@@ -355,22 +353,22 @@ export function Header({ onSearch, initialSearchResults }: HeaderProps) {
                       </Link>
                     </DropdownMenuItem>
                     <DropdownMenuItem asChild>
-                      <Link href="/watch-history" className="cursor-pointer">
+                      <Link href="/history" className="cursor-pointer">
                         {t('header.watchHistory')}
                       </Link>
                     </DropdownMenuItem>
-                    <DropdownMenuItem asChild>
-                      <Link href="/recommendations" className="cursor-pointer">
-                        {t('header.recommendations')}
-                      </Link>
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
                     <DropdownMenuItem asChild>
                       <Link href="/settings" className="cursor-pointer">
                         {t('header.settings')}
                       </Link>
                     </DropdownMenuItem>
-                    <DropdownMenuItem onClick={handleLogout} className="cursor-pointer">
+                    <DropdownMenuItem asChild>
+                      <Link href="/plans-upgrade" className="cursor-pointer">
+                        {t('header.plansUpgrades')}
+                      </Link>
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onClick={handleLogout} className="cursor-pointer text-red-600">
                       <LogOut className="mr-2 h-4 w-4" />
                       <span>{t('header.logout')}</span>
                     </DropdownMenuItem>
@@ -402,83 +400,44 @@ export function Header({ onSearch, initialSearchResults }: HeaderProps) {
           <Sheet>
             <SheetTrigger asChild>
               <Button variant="ghost" size="icon" className="lg:hidden">
-                <Menu className="h-6 w-6" />
+                <Menu className="h-5 w-5" />
                 <span className="sr-only">Toggle menu</span>
               </Button>
             </SheetTrigger>
             <SheetContent side="right">
-              <nav className="grid gap-6 text-lg font-medium pt-8">
-                <Link
-                  href="/movies/disponible"
-                  className="flex items-center gap-2 text-lg font-semibold"
-                >
+              <div className="flex flex-col space-y-4">
+                <Link href="/movies/disponible" className="flex items-center space-x-2">
                   <Film className="h-5 w-5" />
-                  {t('header.moviesDisponible')}
+                  <span>{t('header.movies')}</span>
                 </Link>
-                <Link
-                  href="/series/seriesdisponible"
-                  className="flex items-center gap-2 text-lg font-semibold"
-                >
+                <Link href="/series/seriesdisponible" className="flex items-center space-x-2">
                   <Tv className="h-5 w-5" />
-                  {t('header.seriesDisponible')}
+                  <span>{t('header.tvSeries')}</span>
                 </Link>
-                <Link
-                  href="/"
-                  className="flex items-center gap-2 text-lg font-semibold"
-                >
-                  {t('header.nowRelease')}
-                </Link>
-                {user && (
+                {user ? (
                   <>
-                    <Link href="/watchlist" className="flex items-center gap-2 text-lg font-semibold">
-                      {t('header.watchlist')}
+                    <Link href="/profile" className="flex items-center space-x-2">
+                      <User className="h-5 w-5" />
+                      <span>{t('header.profile')}</span>
                     </Link>
-                    <Link href="/profile" className="flex items-center gap-2 text-lg font-semibold">
-                      {t('header.profile')}
+                    <Link href="/watchlist" className="flex items-center space-x-2">
+                      <span>{t('header.watchlist')}</span>
                     </Link>
-                    <Link href="/watch-history" className="flex items-center gap-2 text-lg font-semibold">
-                      {t('header.watchHistory')}
+                    <Link href="/watch-history" className="flex items-center space-x-2">
+                      <span>{t('header.watchHistory')}</span>
                     </Link>
-                    <Link href="/recommendations" className="flex items-center gap-2 text-lg font-semibold">
-                      {t('header.recommendations')}
-                    </Link>
-                    <Link href="/settings" className="flex items-center gap-2 text-lg font-semibold">
-                      {t('header.settings')}
-                    </Link>
-                    <Button
-                      onClick={handleLogout}
-                      className="flex items-center gap-2 text-lg font-semibold justify-start p-0"
-                      variant="ghost"
-                    >
+                    <button onClick={handleLogout} className="flex items-center space-x-2">
                       <LogOut className="h-5 w-5" />
                       <span>{t('header.logout')}</span>
-                    </Button>
+                    </button>
                   </>
+                ) : (
+                  <Link href="/login" className="flex items-center space-x-2">
+                    <User className="h-5 w-5" />
+                    <span>{t('header.login')}</span>
+                  </Link>
                 )}
-                {!user && (
-                  <>
-                    <Link href="/login" className="flex items-center gap-2 text-lg font-semibold">
-                      {t('header.login')}
-                    </Link>
-                    <Link href="/signup" className="flex items-center gap-2 text-lg font-semibold">
-                      {t('header.signup')}
-                    </Link>
-                  </>
-                )}
-                {/* Language Switcher for Mobile */}
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="sm" className="w-full justify-start">
-                      {t('header.language')}: {i18n.language.toUpperCase()}
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem onClick={() => i18n.changeLanguage('en')}>English</DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => i18n.changeLanguage('fr')}>Français</DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => i18n.changeLanguage('ar')}>العربية</DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </nav>
+              </div>
             </SheetContent>
           </Sheet>
         </div>

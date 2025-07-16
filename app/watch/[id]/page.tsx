@@ -2,8 +2,7 @@
 
 import { useEffect, useState, useRef, useCallback } from "react"
 import { useParams, useSearchParams, useRouter } from "next/navigation"
-import { doc, getDoc, setDoc, updateDoc, deleteDoc } from "firebase/firestore"
-import { db } from "@/lib/firebase"
+import { watchlistService } from "@/app/services/watchlist"
 import {
   ChevronLeft,
   Loader2,
@@ -362,64 +361,35 @@ export default function WatchPage() {
 
     try {
       setIsWatchlistLoading(true)
-      const watchlistRef = doc(db, "watchlist", `${user.uid}_${movie.id}`)
-      const watchlistDoc = await getDoc(watchlistRef)
-      const exists = watchlistDoc.exists()
       
-      if (exists) {
+      // Check if movie is already in watchlist
+      const isInWatchlist = await watchlistService.checkInWatchlist(user.id, movie.id)
+      
+      if (isInWatchlist) {
         setShowRemoveConfirm(true)
       } else {
         // Récupérer les détails complets du film depuis TMDB en utilisant l'ID ou le nom
-        // Utilise movie.movieId comme identifiant principal s'il existe, sinon utilise movie.id (qui est l'ID Firestore)
         const tmdbData = await fetchMovieDetails(movie.movieId || movie.id)
 
         // Préparation des données du film pour la watchlist
-        const watchlistData = {
-          // Données de base (priorité aux données TMDB si disponibles)
-          userId: user.uid,
-          movieId: tmdbData?.id?.toString() || movie.movieId || movie.id,
-          title: tmdbData?.title || movie.name || "Film sans titre", // Fallback pour le titre
-          releaseDate: tmdbData?.release_date || movie.year?.toString() || "",
-          rater: tmdbData?.vote_average?.toString() || movie.rating?.toString() || "0",
-          posterPath: tmdbData?.poster_path || movie.posterPath || "", // Priorité à TMDB poster_path
-          
-          // Genres au format correct depuis TMDB ou données locales
-          genre: tmdbData?.genres?.map((genre: { id: number; name: string }) => ({
-            id: genre.id,
-            name: genre.name
-          })) || (Array.isArray(movie.genres) ? movie.genres.map((genre, index) => ({
+        const movieData = {
+          id: tmdbData?.id?.toString() || movie.movieId || movie.id,
+          title: tmdbData?.title || movie.name || "Film sans titre",
+          poster_path: tmdbData?.poster_path || movie.posterPath || "",
+          release_date: tmdbData?.release_date || movie.year?.toString() || "",
+          vote_average: tmdbData?.vote_average || movie.rating || 0,
+          genres: tmdbData?.genres || (Array.isArray(movie.genres) ? movie.genres.map((genre, index) => ({
             id: index + 1,
             name: genre
-          })) : []), // Fallback pour les genres
-          
-          // Données supplémentaires (priorité aux données TMDB si disponibles)
-          addedAt: new Date().toISOString(),
-          urlmovie: movie.urlmovie || "",
-          description: tmdbData?.overview || movie.description || "",
-          duration: movie.duration || "",
-          tmdbId: tmdbData?.id?.toString() || movie.movieId || "", // S'assurer que tmdbId est le TMDB ID
-          type: "movie",
-          source: "mktv",
-          status: "active"
+          })) : []),
+          overview: tmdbData?.overview || movie.description || "",
+          runtime: movie.duration ? parseInt(movie.duration.replace(/\D/g, '')) : 0
         }
 
-        console.log("Watchlist Data to save:", watchlistData) // Pour le débogage
+        console.log("Watchlist Data to save:", movieData)
 
-        // Nettoyage des données (inchangé)
-        const cleanedData = Object.entries(watchlistData).reduce((acc, [key, value]) => {
-          if (value === undefined) {
-            if (typeof value === 'string') acc[key] = '';
-            else if (Array.isArray(value)) acc[key] = [];
-            else if (typeof value === 'number') acc[key] = 0;
-            else acc[key] = null;
-      } else {
-            acc[key] = value;
-          }
-          return acc;
-        }, {} as Record<string, any>);
-
-        // Sauvegarde dans Firebase
-        await setDoc(watchlistRef, cleanedData)
+        // Add to watchlist using API
+        await watchlistService.addToWatchlist(user.id, movieData)
         
         // Mise à jour de l'état local
         setIsInWatchlist(true)
@@ -449,8 +419,7 @@ export default function WatchPage() {
 
     try {
       setIsWatchlistLoading(true)
-      const watchlistRef = doc(db, "watchlist", `${user.uid}_${movie.id}`)
-      await deleteDoc(watchlistRef)
+      await watchlistService.removeFromWatchlist(user.id, movie.id)
       setIsInWatchlist(false)
       setShowRemoveConfirm(false)
       toast({
@@ -619,21 +588,18 @@ export default function WatchPage() {
       
       try {
         console.log("Checking watchlist status for:", {
-          userId: user.uid,
+          userId: user.id,
           movieId: movie.id,
           movieTitle: movie.name
         })
 
-        const watchlistRef = doc(db, "watchlist", `${user.uid}_${movie.id}`)
-        const watchlistDoc = await getDoc(watchlistRef)
-        const exists = watchlistDoc.exists()
+        const isInWatchlist = await watchlistService.checkInWatchlist(user.id, movie.id)
         
         console.log("Watchlist status:", {
-          exists,
-          data: exists ? watchlistDoc.data() : null
+          exists: isInWatchlist
         })
 
-        setIsInWatchlist(exists)
+        setIsInWatchlist(isInWatchlist)
       } catch (error) {
         console.error("Error checking watchlist status:", error)
       }

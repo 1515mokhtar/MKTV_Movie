@@ -1,13 +1,21 @@
+"use client"
+
 import Image from "next/image"
 import Link from "next/link"
+import { useRouter } from "next/navigation"
 import { notFound } from "next/navigation"
-import { Suspense } from "react"
+import { Suspense, useState, useEffect } from "react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Star, Calendar, Clock, TrendingUp, ChevronLeft } from "lucide-react"
 import BackButton from "./BackButton"
+import { useAuth } from "@/hooks/use-auth"
+import { watchlistService } from "@/app/services/watchlist"
+import { toast } from "react-hot-toast"
+import Loader2 from "@/components/icons/Loader2"
+import { Dialog, DialogContent, DialogTrigger, DialogTitle } from "@/components/ui/dialog"
 
 async function getSeriesDetails(id: string) {
   // Use the API key as a query parameter for v3 endpoints
@@ -56,57 +64,142 @@ async function getSeriesDetails(id: string) {
 }
 
 function SeriesInfo({ series }: { series: any }) {
+  const router = useRouter()
+  const { user } = useAuth()
+  const [isInWatchlist, setIsInWatchlist] = useState(false)
+  const [isLoginPopupOpen, setIsLoginPopupOpen] = useState(false)
+  const [processing, setProcessing] = useState(false)
+
+  const handleLoginRedirect = () => {
+    router.push("/login")
+  }
+
+  useEffect(() => {
+    if (!user) return
+
+    const checkWatchlist = async () => {
+      try {
+        const isInWatchlist = await watchlistService.checkInWatchlist(user.id, series.id)
+        setIsInWatchlist(isInWatchlist)
+      } catch (error) {
+        console.error("Error checking watchlist:", error)
+        toast.error("Failed to check watchlist status")
+      }
+    }
+
+    checkWatchlist()
+  }, [user, series.id])
+
+  const handleWatchNow = () => {
+    router.push(`/serieswatch/${series.id}/1/1`)
+  }
+
+  const handleWatchlist = async () => {
+    if (processing) return
+
+    if (!user) {
+      setIsLoginPopupOpen(true)
+      return
+    }
+
+    setProcessing(true)
+
+    try {
+      const isInWatchlist = await watchlistService.checkInWatchlist(user.id, series.id)
+
+      if (isInWatchlist) {
+        await watchlistService.removeFromWatchlist(user.id, series.id)
+        setIsInWatchlist(false)
+        toast.success("Removed from watchlist")
+      } else {
+        await watchlistService.addToWatchlist(user.id, series)
+        setIsInWatchlist(true)
+        toast.success("Added to watchlist")
+      }
+    } catch (error) {
+      console.error("Watchlist error:", error)
+      toast.error("Operation failed. Please try again.")
+    } finally {
+      setProcessing(false)
+    }
+  }
+
+  useEffect(() => {
+    if (user) {
+      setIsLoginPopupOpen(false)
+    }
+  }, [user])
+
   return (
-    <div className="grid gap-8 md:grid-cols-[2fr,3fr] lg:gap-12">
-      <div className="relative aspect-[2/3] w-full max-w-md mx-auto md:mx-0">
-        <Image
-          src={`https://image.tmdb.org/t/p/w500${series.poster_path}`}
-          alt={series.name}
-          fill
-          className="object-cover rounded-lg shadow-lg"
-          sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-        />
+    <>
+      <div className="grid gap-8 md:grid-cols-[2fr,3fr] lg:gap-12">
+        <div className="relative aspect-[2/3] w-full max-w-md mx-auto md:mx-0">
+          <Image
+            src={`https://image.tmdb.org/t/p/w500${series.poster_path}`}
+            alt={series.name}
+            fill
+            className="object-cover rounded-lg shadow-lg"
+            sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+          />
+        </div>
+        <div className="space-y-6">
+          <h1 className="text-4xl font-bold tracking-tight lg:text-5xl">{series.name}</h1>
+          <div className="flex flex-wrap gap-2">
+            {series.genres.map((genre: any) => (
+              <Badge key={genre.id} variant="secondary" className="px-3 py-1 text-sm">
+                {genre.name}
+              </Badge>
+            ))}
+          </div>
+          <p className="text-lg text-muted-foreground leading-relaxed">{series.overview}</p>
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+            <div className="flex flex-col items-center gap-2 p-4 bg-muted rounded-lg">
+              <Star className="w-6 h-6 text-yellow-400" />
+              <span className="text-lg font-semibold">{series.vote_average.toFixed(1)}</span>
+              <span className="text-sm text-muted-foreground">Rating</span>
+            </div>
+            <div className="flex flex-col items-center gap-2 p-4 bg-muted rounded-lg">
+              <Calendar className="w-6 h-6 text-blue-500" />
+              <span className="text-lg font-semibold">{new Date(series.first_air_date).getFullYear()}</span>
+              <span className="text-sm text-muted-foreground">Year</span>
+            </div>
+            <div className="flex flex-col items-center gap-2 p-4 bg-muted rounded-lg">
+              <Clock className="w-6 h-6 text-green-500" />
+              <span className="text-lg font-semibold">{series.episode_run_time[0]}</span>
+              <span className="text-sm text-muted-foreground">Minutes</span>
+            </div>
+            <div className="flex flex-col items-center gap-2 p-4 bg-muted rounded-lg">
+              <TrendingUp className="w-6 h-6 text-red-500" />
+              <span className="text-lg font-semibold">{series.popularity.toFixed(0)}</span>
+              <span className="text-sm text-muted-foreground">Popularity</span>
+            </div>
+          </div>
+          <div className="flex gap-4">
+            <Button size="lg" onClick={handleWatchNow}>Watch Now</Button>
+            <Button size="lg" variant="outline" onClick={handleWatchlist} disabled={processing}>
+              {processing ? (
+                <div className="flex items-center gap-2">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Processing...
+                </div>
+              ) : isInWatchlist ? (
+                "Remove from Watchlist"
+              ) : (
+                "Add to Watchlist"
+              )}
+            </Button>
+            <Dialog open={isLoginPopupOpen} onOpenChange={setIsLoginPopupOpen}>
+              <DialogContent>
+                <p className="text-lg">You must be logged in to add series to your watchlist.</p>
+                <Button onClick={handleLoginRedirect} className="mt-4">
+                  Login
+                </Button>
+              </DialogContent>
+            </Dialog>
+          </div>
+        </div>
       </div>
-      <div className="space-y-6">
-        <h1 className="text-4xl font-bold tracking-tight lg:text-5xl">{series.name}</h1>
-        <div className="flex flex-wrap gap-2">
-          {series.genres.map((genre: any) => (
-            <Badge key={genre.id} variant="secondary" className="px-3 py-1 text-sm">
-              {genre.name}
-            </Badge>
-          ))}
-        </div>
-        <p className="text-lg text-muted-foreground leading-relaxed">{series.overview}</p>
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-          <div className="flex flex-col items-center gap-2 p-4 bg-muted rounded-lg">
-            <Star className="w-6 h-6 text-yellow-400" />
-            <span className="text-lg font-semibold">{series.vote_average.toFixed(1)}</span>
-            <span className="text-sm text-muted-foreground">Rating</span>
-          </div>
-          <div className="flex flex-col items-center gap-2 p-4 bg-muted rounded-lg">
-            <Calendar className="w-6 h-6 text-blue-500" />
-            <span className="text-lg font-semibold">{new Date(series.first_air_date).getFullYear()}</span>
-            <span className="text-sm text-muted-foreground">Year</span>
-          </div>
-          <div className="flex flex-col items-center gap-2 p-4 bg-muted rounded-lg">
-            <Clock className="w-6 h-6 text-green-500" />
-            <span className="text-lg font-semibold">{series.episode_run_time[0]}</span>
-            <span className="text-sm text-muted-foreground">Minutes</span>
-          </div>
-          <div className="flex flex-col items-center gap-2 p-4 bg-muted rounded-lg">
-            <TrendingUp className="w-6 h-6 text-red-500" />
-            <span className="text-lg font-semibold">{series.popularity.toFixed(0)}</span>
-            <span className="text-sm text-muted-foreground">Popularity</span>
-          </div>
-        </div>
-        <div className="flex gap-4">
-          <Button size="lg">Watch Now</Button>
-          <Button size="lg" variant="outline">
-            Add to Watchlist
-          </Button>
-        </div>
-      </div>
-    </div>
+    </>
   )
 }
 
@@ -233,20 +326,50 @@ function SimilarSeriesSection({ similarSeries }: { similarSeries: any[] }) {
   )
 }
 
-export default async function SeriesPage({ params }: { params: { id: string } }) {
-  const seriesId = params.id; 
-  let series;
+export default function SeriesPage({ params }: { params: { id: string } }) {
+  const seriesId = params.id;
+  const [series, setSeries] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  try {
-    series = await getSeriesDetails(seriesId); // Use the local seriesId variable
-  } catch (error) {
-    console.error("Error fetching series details:", error);
-    notFound();
+  useEffect(() => {
+    const fetchSeries = async () => {
+      try {
+        setLoading(true);
+        const seriesData = await getSeriesDetails(seriesId);
+        setSeries(seriesData);
+      } catch (error) {
+        console.error("Error fetching series details:", error);
+        setError("Failed to load series details");
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchSeries();
+  }, [seriesId]);
+
+  if (loading) {
+    return (
+      <div className="container mx-auto py-8">
+        <SeriesInfoSkeleton />
+        <SectionSkeleton title="Cast" />
+        <SectionSkeleton title="Seasons" />
+        <SectionSkeleton title="Similar Series" />
+      </div>
+    );
   }
 
-  // *** ADDED LOG ***
-  console.log("SeriesPage rendering SeasonsSection with seriesId:", seriesId);
-  // *** END ADDED LOG ***
+  if (error || !series) {
+    return (
+      <div className="container mx-auto py-8">
+        <div className="text-center text-red-500">
+          <h1 className="text-2xl font-bold mb-4">Error</h1>
+          <p>{error || "Series not found"}</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="container mx-auto px-4 py-8 space-y-12">

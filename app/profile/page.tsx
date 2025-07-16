@@ -2,16 +2,12 @@
 
 import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
-import { User, updateProfile, updateEmail, updatePhoneNumber } from "firebase/auth"
-import { doc, setDoc, getDoc ,updateDoc,collection,addDoc,serverTimestamp  } from "firebase/firestore"
-import { auth, db } from "@/lib/firebase" // Import auth and Firestore from your Firebase config
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Mail, LogOut, Edit } from "lucide-react"
-import { signOut } from "firebase/auth";
-import { toast } from "sonner" // For toast notifications
+import { Mail, LogOut, Edit, Clock, Monitor } from "lucide-react"
+import { toast } from "sonner"
 import {
   Dialog,
   DialogContent,
@@ -21,10 +17,13 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { PhoneConfirmation } from "@/components/phone-confirmation" // Custom component for phone confirmation
+import { PhoneConfirmation } from "@/components/phone-confirmation"
+import { useAuth } from "@/app/contexts/AuthContext"
+import { userAPI, ConnectionLog } from "@/lib/api-auth"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 
 export default function ProfilePage() {
-  const [user, setUser] = useState<User | null>(null)
+  const [user, setUser] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [editOpen, setEditOpen] = useState(false)
   const [fullName, setFullName] = useState("")
@@ -32,89 +31,56 @@ export default function ProfilePage() {
   const [birthday, setBirthday] = useState("")
   const [phoneNumber, setPhoneNumber] = useState("")
   const [phoneConfirmationOpen, setPhoneConfirmationOpen] = useState(false)
+  const [connectionHistory, setConnectionHistory] = useState<ConnectionLog[]>([])
+  const [loadingHistory, setLoadingHistory] = useState(false)
   const router = useRouter()
+  const { user: authUser, logout } = useAuth()
 
   useEffect(() => {
-    const unsubscribe = auth.onAuthStateChanged(async (firebaseUser) => {
-      if (firebaseUser) {
-        setUser(firebaseUser)
-        await createUserIfNotExists(firebaseUser) // Create user in Firestore if they don't exist
-      }
-      setLoading(false)
-    })
-
-    return () => unsubscribe()
-  }, [router])
-
-  const createUserIfNotExists = async (user: User) => {
-    const userRef = doc(db, "users", user.uid)
-    const userDoc = await getDoc(userRef)
-
-    if (!userDoc.exists()) {
-      await setDoc(userRef, {
-        uid: user.uid,
-        displayName: user.displayName || "",
-        email: user.email || "",
-        photoURL: user.photoURL || "",
-        birthday: "",
-        phoneNumber: "",
-        phoneVerified: false,
-      })
+    if (authUser) {
+      setUser(authUser)
+      setFullName(authUser.name || "")
+      setEmail(authUser.email || "")
+      loadConnectionHistory(authUser.id)
     }
-  } 
+    setLoading(false)
+  }, [authUser])
+
+  const loadConnectionHistory = async (userId: string) => {
+    setLoadingHistory(true)
+    try {
+      const history = await userAPI.getConnectionHistory(userId)
+      setConnectionHistory(history)
+    } catch (error) {
+      console.error("Failed to load connection history:", error)
+      toast.error("Failed to load connection history")
+    } finally {
+      setLoadingHistory(false)
+    }
+  }
 
   const handleSignOut = async () => {
-    
-  
     try {
-      // Récupérer l'utilisateur actuel
-      const user = auth.currentUser;
-  
-      if (user) {
-        // Référence au document de l'utilisateur dans la collection "users"
-        const userRef = doc(db, "users", user.uid);
-  
-        // Mettre à jour l'état de l'utilisateur dans Firestore
-        await updateDoc(userRef, { eta: "disconnected" });
-  
-        // Référence à la sous-collection "historique" de l'utilisateur
-        const historiqueRef = collection(userRef, "historique");
-  
-        // Ajouter un document à la sous-collection "historique" avec la date et l'heure de déconnexion
-        await addDoc(historiqueRef, {
-          date: serverTimestamp(), // Utiliser serverTimestamp pour la date et l'heure exactes
-          etat: "deconnexion",
-        });
-  
-        // Déconnecter l'utilisateur
-        await signOut(auth);
-  
-        // Rediriger vers la page d'accueil
-        router.push("/");
-      }
+      await logout()
+      router.push("/")
+      toast.success("Logged out successfully")
     } catch (error) {
-      console.error("Erreur lors de la déconnexion", error);
+      console.error("Logout error:", error)
+      toast.error("Logout failed")
     }
-  };
-  
-
+  }
 
   const handleEditProfile = async () => {
     if (!user) return
 
     try {
-      await updateProfile(user, { displayName: fullName })
-      await updateEmail(user, email)
-      await setDoc(
-        doc(db, "users", user.uid),
-        {
-          displayName: fullName,
-          email,
-          birthday,
-          phoneNumber,
-        },
-        { merge: true }
-      )
+      await userAPI.updateUser(user.id, {
+        name: fullName,
+        email,
+      })
+      
+      // Update local user state
+      setUser({ ...user, name: fullName, email })
       toast.success("Profile updated successfully!")
       setEditOpen(false)
     } catch (error) {
@@ -124,6 +90,10 @@ export default function ProfilePage() {
 
   const handlePhoneConfirmation = () => {
     setPhoneConfirmationOpen(true)
+  }
+
+  const formatDate = (dateString: string) => {
+    return new Date(dateString).toLocaleString()
   }
 
   if (loading) {
@@ -144,23 +114,27 @@ export default function ProfilePage() {
     )
   }
 
-  if (!user) return null
+  if (!user) {
+    router.push('/login')
+    return null
+  }
 
   return (
-    <div className="container mx-auto px-4 py-8 max-w-3xl">
+    <div className="container mx-auto px-4 py-8 max-w-4xl space-y-6">
+      {/* Profile Card */}
       <Card className="w-full">
         <CardHeader className="flex flex-col items-center gap-4">
           <Avatar className="w-24 h-24">
-            <AvatarImage src={user.photoURL || undefined} alt={user.displayName || "User"} />
+            <AvatarImage src={user.photoURL || undefined} alt={user.name || "User"} />
             <AvatarFallback>
-              {user.displayName
+              {user.name
                 ?.split(" ")
-                .map((n) => n[0])
+                .map((n: string) => n[0])
                 .join("") || "U"}
             </AvatarFallback>
           </Avatar>
           <div className="text-center">
-            <CardTitle className="text-2xl">{user.displayName}</CardTitle>
+            <CardTitle className="text-2xl">{user.name}</CardTitle>
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -228,6 +202,59 @@ export default function ProfilePage() {
             <LogOut className="mr-2 h-4 w-4" /> Sign Out
           </Button>
         </CardFooter>
+      </Card>
+
+      {/* Connection History Card */}
+      <Card className="w-full">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Clock className="h-5 w-5" />
+            Connection History
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {loadingHistory ? (
+            <div className="space-y-2">
+              {[...Array(3)].map((_, i) => (
+                <Skeleton key={i} className="h-12 w-full" />
+              ))}
+            </div>
+          ) : connectionHistory.length > 0 ? (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Type</TableHead>
+                  <TableHead>Date & Time</TableHead>
+                  <TableHead>IP Address</TableHead>
+                  <TableHead>Device</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {connectionHistory.map((log) => (
+                  <TableRow key={log.id}>
+                    <TableCell>
+                      <div className="flex items-center gap-2">
+                        <Monitor className="h-4 w-4" />
+                        <span className={`capitalize ${
+                          log.type === 'login' ? 'text-green-600' : 'text-red-600'
+                        }`}>
+                          {log.type}
+                        </span>
+                      </div>
+                    </TableCell>
+                    <TableCell>{formatDate(log.timestamp)}</TableCell>
+                    <TableCell>{log.ip || 'N/A'}</TableCell>
+                    <TableCell>{log.userAgent || 'N/A'}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          ) : (
+            <div className="text-center py-8 text-muted-foreground">
+              No connection history available
+            </div>
+          )}
+        </CardContent>
       </Card>
 
       {/* Phone Confirmation Popup */}

@@ -11,6 +11,7 @@ interface CarouselProps {
     loop?: boolean
   }
   className?: string
+  itemsPerSlide?: number
 }
 
 interface CarouselContentProps {
@@ -24,24 +25,41 @@ interface CarouselItemProps {
   [key: string]: any // Accept any additional props
 }
 
-export function Carousel({ children, opts = {}, className = "" }: CarouselProps) {
+export function Carousel({ children, opts = {}, className = "", itemsPerSlide }: CarouselProps) {
   const [currentIndex, setCurrentIndex] = React.useState(0)
   const [touchStart, setTouchStart] = React.useState(0)
   const [touchEnd, setTouchEnd] = React.useState(0)
+  const [isMobile, setIsMobile] = React.useState(false)
   const childrenArray = React.Children.toArray(children)
   const totalItems = childrenArray.length
 
+  React.useEffect(() => {
+    const handleResize = () => {
+      setIsMobile(window.innerWidth < 640)
+    }
+    handleResize()
+    window.addEventListener('resize', handleResize)
+    return () => window.removeEventListener('resize', handleResize)
+  }, [])
+
+  const slideBy = isMobile && itemsPerSlide ? itemsPerSlide : 1
+  const maxIndex = isMobile && itemsPerSlide ? Math.ceil(totalItems / itemsPerSlide) - 1 : totalItems - 1
+
   const nextSlide = () => {
     if (opts.loop) {
-      setCurrentIndex((prev) => (prev + 1) % totalItems)
+      setCurrentIndex((prev) => {
+        const next = prev + 1 > maxIndex ? 0 : prev + 1;
+        console.log('[Carousel] nextSlide: moving from', prev, 'to', next);
+        return next;
+      })
     } else {
-      setCurrentIndex((prev) => Math.min(prev + 1, totalItems - 1))
+      setCurrentIndex((prev) => Math.min(prev + 1, maxIndex))
     }
   }
 
   const prevSlide = () => {
     if (opts.loop) {
-      setCurrentIndex((prev) => (prev - 1 + totalItems) % totalItems)
+      setCurrentIndex((prev) => (prev - 1 < 0 ? maxIndex : prev - 1))
     } else {
       setCurrentIndex((prev) => Math.max(prev - 1, 0))
     }
@@ -65,11 +83,33 @@ export function Carousel({ children, opts = {}, className = "" }: CarouselProps)
   }
 
   React.useEffect(() => {
-    if (opts.loop) {
-      const timer = setInterval(nextSlide, 5000)
-      return () => clearInterval(timer)
-    }
-  }, [currentIndex, opts.loop])
+    if (!opts.loop) return;
+    const timer = setInterval(() => {
+      setCurrentIndex(prev => {
+        const max = isMobile && itemsPerSlide ? Math.ceil(totalItems / itemsPerSlide) - 1 : totalItems - 1;
+        const next = prev + 1;
+        console.log('[Carousel] auto-slide interval fired:', {
+          prev,
+          next: next > max ? 0 : next,
+          max,
+          totalItems,
+          itemsPerSlide,
+          isMobile,
+        });
+        return next > max ? 0 : next;
+      });
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [opts.loop, isMobile, itemsPerSlide, totalItems]);
+
+  React.useEffect(() => {
+    const max = isMobile && itemsPerSlide ? Math.ceil(totalItems / itemsPerSlide) - 1 : totalItems - 1;
+    if (currentIndex > max) setCurrentIndex(0);
+  }, [isMobile, itemsPerSlide, totalItems]);
+
+  React.useEffect(() => {
+    console.log('[Carousel] currentIndex changed:', currentIndex);
+  }, [currentIndex]);
 
   return (
     <div
@@ -82,10 +122,18 @@ export function Carousel({ children, opts = {}, className = "" }: CarouselProps)
         <div
           className="flex transition-transform duration-500 ease-in-out"
           style={{
-            transform: `translateX(-${currentIndex * 100}%)`,
+            transform: isMobile && itemsPerSlide
+              ? `translateX(-${currentIndex * 100}%)`
+              : `translateX(-${currentIndex * 100}%)`,
           }}
         >
-          {children}
+          {isMobile && itemsPerSlide
+            ? Array.from({ length: Math.ceil(totalItems / itemsPerSlide) }).map((_, i) => (
+                <div key={i} className="flex w-full">
+                  {childrenArray.slice(i * itemsPerSlide, i * itemsPerSlide + itemsPerSlide)}
+                </div>
+              ))
+            : children}
         </div>
       </div>
       <Button

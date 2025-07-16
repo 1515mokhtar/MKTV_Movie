@@ -12,9 +12,8 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import VideoPlayer from "@/components/VideoPlayer"
-import { auth, db } from "@/lib/firebase"
-import { doc, setDoc, deleteDoc, getDoc } from "firebase/firestore"
-import { useAuthState } from "react-firebase-hooks/auth"
+import { useAuth } from "@/hooks/use-auth"
+import { watchlistService } from "@/app/services/watchlist"
 import { toast } from "react-hot-toast"
 import Loader2 from "@/components/icons/Loader2"
 import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from "@/components/ui/carousel"
@@ -45,7 +44,7 @@ async function getMovieDetails(id: string) {
 function MovieInfo({ movie }: { movie: any }) {
   const router = useRouter()
   const [isTrailerOpen, setIsTrailerOpen] = useState(false)
-  const [user, loading] = useAuthState(auth)
+  const { user } = useAuth()
   const [isInWatchlist, setIsInWatchlist] = useState(false)
   const [isLoginPopupOpen, setIsLoginPopupOpen] = useState(false)
   const [processing, setProcessing] = useState(false) // État pour gérer le chargement
@@ -55,13 +54,12 @@ function MovieInfo({ movie }: { movie: any }) {
   }
 
   useEffect(() => {
-    if (!user || loading) return
+    if (!user) return
 
     const checkWatchlist = async () => {
       try {
-        const docRef = doc(db, "watchlist", `${user.uid}_${movie.id}`)
-        const docSnap = await getDoc(docRef)
-        setIsInWatchlist(docSnap.exists())
+        const isInWatchlist = await watchlistService.checkInWatchlist(user.id, movie.id)
+        setIsInWatchlist(isInWatchlist)
       } catch (error) {
         console.error("Error checking watchlist:", error)
         toast.error("Failed to check watchlist status")
@@ -69,7 +67,7 @@ function MovieInfo({ movie }: { movie: any }) {
     }
 
     checkWatchlist()
-  }, [user, movie.id, loading])
+  }, [user, movie.id])
 
   const handleWatchNow = () => {
     router.push(`/watch/${movie.id}`);
@@ -86,24 +84,14 @@ function MovieInfo({ movie }: { movie: any }) {
     setProcessing(true)
 
     try {
-      const docRef = doc(db, "watchlist", `${user.uid}_${movie.id}`)
-      const docSnap = await getDoc(docRef)
+      const isInWatchlist = await watchlistService.checkInWatchlist(user.id, movie.id)
 
-      if (docSnap.exists()) {
-        await deleteDoc(docRef)
+      if (isInWatchlist) {
+        await watchlistService.removeFromWatchlist(user.id, movie.id)
         setIsInWatchlist(false)
         toast.success("Removed from watchlist")
       } else {
-        await setDoc(docRef, {
-          userId: user.uid,
-          movieId: movie.id,
-          title: movie.title,
-          rater:movie.vote_average.toFixed(1),
-          releaseDate: movie.release_date,
-          genre: movie.genres.map((genre: any) => ({ id: genre.id, name: genre.name })),
-          posterPath: movie.poster_path,
-          addedAt: new Date(),
-        })
+        await watchlistService.addToWatchlist(user.id, movie)
         setIsInWatchlist(true)
         toast.success("Added to watchlist")
       }
