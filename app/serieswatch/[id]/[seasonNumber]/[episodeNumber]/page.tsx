@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation';
 import Image from 'next/image';
 import { doc, getDoc, collection, getDocs } from 'firebase/firestore'; // Import necessary Firestore functions
 import { db } from '@/lib/firebase'; // Assuming your Firebase instance is exported as `db`
+import { useAuth } from '@/hooks/use-auth';
+import { useWatchHistory } from '@/hooks/use-watch-history';
 
 // Define interfaces for data structures
 interface EpisodeDetails {
@@ -69,6 +71,22 @@ export default function SeriesWatchPage({
   const [seasons, setSeasons] = useState<string[]>([]); // Use string[] for season numbers
   // Store episodes with their IDs and numbers for the selection UI
   const [episodesInSeason, setEpisodesInSeason] = useState<{ id: string, episode_number?: number, name?: string }[]>([]); 
+
+  // Record the watched episode in the secure watch history API.
+  const { user } = useAuth();
+  const historyVideoId = `${seriesId}-${seasonNumber}-${episodeId}`;
+  const { recordWatch } = useWatchHistory({ videoId: historyVideoId });
+
+  useEffect(() => {
+    if (!user || !episodeDetails) return;
+    recordWatch({
+      movieId: historyVideoId,
+      movieName: episodeDetails.name || `Épisode ${episodeId}`,
+      thumbnail: episodeDetails.still_path ? `https://image.tmdb.org/t/p/w300${episodeDetails.still_path}` : '',
+      mediaType: 'series',
+      watchPath: `/serieswatch/${seriesId}/${seasonNumber}/${episodeId}`,
+    });
+  }, [user, episodeDetails, historyVideoId, seriesId, seasonNumber, episodeId, recordWatch]);
 
   // Move fetchEpisodesInSeason to the top level of the component
   const fetchEpisodesInSeason = async (currentSeasonNumber: string) => {

@@ -44,7 +44,8 @@ import { useWatchHistory } from "@/hooks/use-watch-history"
 import { WatchHistoryList } from '@/components/watch-history-list'
 import { EnhancedMovieCard } from "@/components/EnhancedMovieCard"
 import { useAuthState } from "react-firebase-hooks/auth"
-import { auth } from "@/lib/firebase"
+import { auth, db } from "@/lib/firebase"
+import { doc, getDoc } from "firebase/firestore"
 import { toast } from "react-hot-toast"
 import {
   AlertDialog,
@@ -250,17 +251,39 @@ export default function WatchPage() {
   const [error, setError] = useState<string | null>(null)
 
   // Initialize watch history hook
-  const { loadProgress, saveProgress, startAutoSave, isLoading: historyLoading } = useWatchHistory({
+  const { loadProgress, saveProgress, recordWatch, isLoading: historyLoading } = useWatchHistory({
     videoId: params.id as string,
     onProgressLoad: (progress) => {
       if (iframeRef.current && progress.currentTime > 0) {
-        // NOTE: It's not possible to set currentTime directly on an iframe.
-        // If the embedded player supports seeking via postMessage, you would send a message here.
-        console.log("Loaded progress from history:", progress.currentTime); // Log loaded time
-        // Example: iframeRef.current.contentWindow?.postMessage({ type: 'seek', time: progress.currentTime }, '*');
+        // NOTE: It's not possible to set currentTime directly on a cross-origin iframe.
+        // If the embedded player supports seeking via postMessage, send the seek message here.
       }
     }
   });
+
+  // Load saved progress for the connected user.
+  useEffect(() => {
+    if (user && params.id) {
+      loadProgress()
+    }
+  }, [user, params.id, loadProgress]);
+
+  // Record the movie in the watch history as soon as it is opened.
+  // No progress value is sent here, so existing progress is preserved.
+  useEffect(() => {
+    if (!user || !movie) return
+    const posterPath = movie.posterPath || movie.backdropPath || ""
+    const thumbnail = posterPath
+      ? (posterPath.startsWith("http") ? posterPath : `https://image.tmdb.org/t/p/w500${posterPath}`)
+      : ""
+    recordWatch({
+      movieId: movie.id,
+      movieName: movie.name || movie.title || "Film sans titre",
+      thumbnail,
+      mediaType: "movie",
+      watchPath: `/watch/${movie.id}`,
+    })
+  }, [user, movie, recordWatch]);
 
   // Fonction pour obtenir les détails du film de TMDB
   const fetchMovieDetails = async (identifier: string): Promise<any | null> => {
@@ -471,16 +494,12 @@ export default function WatchPage() {
         
         // Exemple basé sur les messages potentiels d'un lecteur embarqué
         if (data.type === 'timeupdate') {
-          // Si le lecteur envoie currentTime et duration
+          // Le lecteur envoie le temps courant et la durée en secondes.
           if (data.currentTime !== undefined && data.duration !== undefined && data.duration > 0) {
-             // Calculer la progression et sauvegarder avec le hook
-            const progress = (data.currentTime / data.duration) * 100;
-            saveProgress(progress, data.duration); // Correction: Passer aussi la durée
+            saveProgress(data.currentTime, data.duration);
           } else if (data.progress !== undefined) {
-             // Si le lecteur envoie directement le pourcentage de progression, on le sauvegarde (sans durée ici)
-             // NOTE: Le hook saveProgress pourrait nécessiter la durée même avec le pourcentage. À vérifier.
-             // Pour l'instant, on passe juste le pourcentage si la durée n'est pas dispo.
-             saveProgress(data.progress, 0); // On passe 0 pour la durée si non dispo, ou adapter le hook
+            // Le lecteur envoie directement le pourcentage (sans durée).
+            saveProgress(data.progress, 0);
           }
         } else if (data.type === 'playback') {
           // Gérer l'état de lecture si le lecteur l'envoie

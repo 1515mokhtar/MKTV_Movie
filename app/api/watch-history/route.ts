@@ -1,51 +1,12 @@
-import { NextResponse } from 'next/server'
-import { db } from '@/lib/firebase'
-import { doc, setDoc, getDoc } from 'firebase/firestore'
+import { NextResponse } from 'next/server';
 
-export async function POST(req: Request) {
-  try {
-    const { userId, movieId, progress, movieName, thumbnail } = await req.json()
-
-    if (!userId || !movieId) {
-      return NextResponse.json(
-        { error: 'Missing required fields' },
-        { status: 400 }
-      )
-    }
-
-    const historyRef = doc(db, 'watchHistory', `${userId}_${movieId}`)
-    const historyDoc = await getDoc(historyRef)
-
-    if (historyDoc.exists()) {
-      const currentData = historyDoc.data()
-      // Only update if new progress is higher
-      if (progress > currentData.progress) {
-        await setDoc(historyRef, {
-          userId,
-          movieId,
-          movieName,
-          thumbnail,
-          progress,
-          watchedAt: new Date().toISOString()
-        }, { merge: true })
-      }
-    } else {
-      await setDoc(historyRef, {
-        userId,
-        movieId,
-        movieName,
-        thumbnail,
-        progress,
-        watchedAt: new Date().toISOString()
-      })
-    }
-
-    return NextResponse.json({ success: true })
-  } catch (error) {
-    console.error('Watch history update error:', error)
-    return NextResponse.json(
-      { error: 'Failed to update watch history' },
-      { status: 500 }
-    )
-  }
-} 
+// Route desactivee : l'historique prive passe uniquement par l'API Express securisee.
+export async function GET() {
+  return NextResponse.json({ error: 'Deprecated. Use GET /watch-history on the Auth API with a Bearer token.' }, { status: 410 });
+}
+export async function POST() {
+  return NextResponse.json({ error: 'Deprecated. Use POST /watch-history on the Auth API with a Bearer token.' }, { status: 410 });
+}
+export async function DELETE() {
+  return NextResponse.json({ error: 'Deprecated. Use DELETE /watch-history on the Auth API with a Bearer token.' }, { status: 410 });
+}

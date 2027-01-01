@@ -27,6 +27,7 @@ import { useState, useRef, type FormEvent, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { useAuth } from "@/app/contexts/AuthContext"
 import Image from "next/image"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { useTranslation } from 'react-i18next';
 
 interface SearchResult {
@@ -53,8 +54,10 @@ export function Header({ onSearch, initialSearchResults }: HeaderProps) {
   const wrapperRef = useRef<HTMLDivElement>(null)
   const router = useRouter()
   const { user, logout, loading: authLoading } = useAuth();
-  console.log('HEADER user:', user, 'authLoading:', authLoading);
   const { t, i18n } = useTranslation('common');
+  const displayName = user ? (user.name || user.displayName || user.email || "User") : "";
+  const avatarSrc = user ? (user.photoURL || user.profilePicture || "") : "";
+  const avatarInitial = displayName ? displayName.trim().charAt(0).toUpperCase() : "U";
 
   
   // For double-click detection
@@ -198,7 +201,7 @@ export function Header({ onSearch, initialSearchResults }: HeaderProps) {
       await logout()
       router.push("/")
     } catch (error) {
-      console.error("Error signing out:", error)
+      console.error("Error signing out:", error instanceof Error ? error.message : "unknown error")
     }
   }
 
@@ -333,15 +336,15 @@ export function Header({ onSearch, initialSearchResults }: HeaderProps) {
               {user ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button variant="ghost" size="icon" className="rounded-full">
-                      <User className="h-5 w-5" />
+                    <Button variant="ghost" className="flex items-center rounded-full p-1" aria-label={t('header.profile')}>
+                      <Avatar className="h-8 w-8">
+                        {avatarSrc ? <AvatarImage src={avatarSrc} alt={displayName} /> : null}
+                        <AvatarFallback>{avatarInitial}</AvatarFallback>
+                      </Avatar>
                       <span className="sr-only">{t('header.profile')}</span>
                     </Button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-56">
-                    <div className="px-4 py-3 border-b">
-                      <div className="font-semibold text-base">{user.name}</div>
-                    </div>
                     <DropdownMenuItem asChild>
                       <Link href="/profile" className="cursor-pointer">
                         {t('header.profile')}
@@ -416,6 +419,12 @@ export function Header({ onSearch, initialSearchResults }: HeaderProps) {
                 </Link>
                 {user ? (
                   <>
+                    <div className="flex items-center pb-2 border-b">
+                      <Avatar className="h-8 w-8">
+                        {avatarSrc ? <AvatarImage src={avatarSrc} alt={displayName} /> : null}
+                        <AvatarFallback>{avatarInitial}</AvatarFallback>
+                      </Avatar>
+                    </div>
                     <Link href="/profile" className="flex items-center space-x-2">
                       <User className="h-5 w-5" />
                       <span>{t('header.profile')}</span>
@@ -423,8 +432,11 @@ export function Header({ onSearch, initialSearchResults }: HeaderProps) {
                     <Link href="/watchlist" className="flex items-center space-x-2">
                       <span>{t('header.watchlist')}</span>
                     </Link>
-                    <Link href="/watch-history" className="flex items-center space-x-2">
+                    <Link href="/history" className="flex items-center space-x-2">
                       <span>{t('header.watchHistory')}</span>
+                    </Link>
+                    <Link href="/plans-upgrade" className="flex items-center space-x-2">
+                      <span>{t('header.plansUpgrades')}</span>
                     </Link>
                     <button onClick={handleLogout} className="flex items-center space-x-2">
                       <LogOut className="h-5 w-5" />

@@ -23,8 +23,6 @@ import { userAPI, ConnectionLog } from "@/lib/api-auth"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 
 export default function ProfilePage() {
-  const [user, setUser] = useState<any>(null)
-  const [loading, setLoading] = useState(true)
   const [editOpen, setEditOpen] = useState(false)
   const [fullName, setFullName] = useState("")
   const [email, setEmail] = useState("")
@@ -34,26 +32,36 @@ export default function ProfilePage() {
   const [connectionHistory, setConnectionHistory] = useState<ConnectionLog[]>([])
   const [loadingHistory, setLoadingHistory] = useState(false)
   const router = useRouter()
-  const { user: authUser, logout } = useAuth()
+  const { user: authUser, logout, loading: authLoading, refreshUser } = useAuth()
+  const [user, setUser] = useState<any>(authUser ?? null)
 
   useEffect(() => {
     if (authUser) {
       setUser(authUser)
-      setFullName(authUser.name || "")
+      setFullName(authUser.name || authUser.displayName || "")
       setEmail(authUser.email || "")
+      setBirthday((authUser as any).birthday || "")
+      setPhoneNumber((authUser as any).phoneNumber || "")
       loadConnectionHistory(authUser.id)
+    } else {
+      setUser(null)
     }
-    setLoading(false)
   }, [authUser])
 
-  const loadConnectionHistory = async (userId: string) => {
+  useEffect(() => {
+    if (!authLoading && !authUser) {
+      router.replace("/login")
+    }
+  }, [authLoading, authUser, router])
+
+  const loadConnectionHistory = async (_userId: string) => {
     setLoadingHistory(true)
     try {
-      const history = await userAPI.getConnectionHistory(userId)
-      setConnectionHistory(history)
+      const history = await userAPI.getConnectionHistory(_userId)
+      setConnectionHistory(Array.isArray(history) ? history : [])
     } catch (error) {
-      console.error("Failed to load connection history:", error)
-      toast.error("Failed to load connection history")
+      console.error("Failed to load connection history:", error instanceof Error ? error.message : "unknown error")
+      setConnectionHistory([])
     } finally {
       setLoadingHistory(false)
     }
@@ -74,16 +82,22 @@ export default function ProfilePage() {
     if (!user) return
 
     try {
-      await userAPI.updateUser(user.id, {
+      const payload: Record<string, string> = {
         name: fullName,
         email,
-      })
-      
-      // Update local user state
-      setUser({ ...user, name: fullName, email })
+      }
+      if (birthday.trim()) payload.birthday = birthday.trim()
+      if (phoneNumber.trim()) payload.phoneNumber = phoneNumber.trim()
+
+      const updated = await userAPI.updateUser(user.id, payload)
+
+      // Update local state and sync the global context/Navbar.
+      setUser(updated ?? { ...user, ...payload })
+      await refreshUser().catch(() => null)
       toast.success("Profile updated successfully!")
       setEditOpen(false)
     } catch (error) {
+      console.error("Profile update failed:", error instanceof Error ? error.message : "unknown error")
       toast.error("Failed to update profile. Please try again.")
     }
   }
@@ -93,10 +107,17 @@ export default function ProfilePage() {
   }
 
   const formatDate = (dateString: string) => {
-    return new Date(dateString).toLocaleString()
+    const date = new Date(dateString)
+    return isNaN(date.getTime()) ? "N/A" : date.toLocaleString()
   }
 
-  if (loading) {
+  const formatDay = (dateString?: string) => {
+    if (!dateString) return ""
+    const date = new Date(dateString)
+    return isNaN(date.getTime()) ? String(dateString) : date.toLocaleDateString()
+  }
+
+  if (authLoading || (!authUser && !user)) {
     return (
       <div className="container mx-auto px-4 py-8 max-w-3xl">
         <Card>
@@ -115,9 +136,25 @@ export default function ProfilePage() {
   }
 
   if (!user) {
-    router.push('/login')
     return null
   }
+
+  const displayName = user.name || user.displayName || user.email || "User"
+  const avatarSrc = user.photoURL || user.profilePicture || undefined
+  const planLabels: Record<string, string> = {
+    free: "Free Plan",
+    standard: "Standard Plan",
+    premium: "Premium Plan",
+    enterprise: "Enterprise",
+  }
+  const profileDetails = [
+    { label: "Plan", value: user.planType ? (planLabels[user.planType] || user.planType) : "" },
+    { label: "Rôle", value: user.role || "" },
+    { label: "Pays", value: user.country || "" },
+    { label: "Téléphone", value: user.phoneNumber || "" },
+    { label: "Date de naissance", value: formatDay(user.birthday) },
+    { label: "Membre depuis", value: formatDay(user.createdAt) },
+  ].filter((detail) => detail.value)
 
   return (
     <div className="container mx-auto px-4 py-8 max-w-4xl space-y-6">
@@ -125,23 +162,34 @@ export default function ProfilePage() {
       <Card className="w-full">
         <CardHeader className="flex flex-col items-center gap-4">
           <Avatar className="w-24 h-24">
-            <AvatarImage src={user.photoURL || undefined} alt={user.name || "User"} />
+            <AvatarImage src={avatarSrc} alt={displayName} />
             <AvatarFallback>
-              {user.name
-                ?.split(" ")
+              {displayName
+                .split(" ")
                 .map((n: string) => n[0])
-                .join("") || "U"}
+                .join("")
+                .toUpperCase() || "U"}
             </AvatarFallback>
           </Avatar>
           <div className="text-center">
-            <CardTitle className="text-2xl">{user.name}</CardTitle>
+            <CardTitle className="text-2xl">{displayName}</CardTitle>
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="flex items-center justify-center gap-2">
             <Mail className="text-muted-foreground" />
-            <span>{user.email}</span>
+            <span>{user.email || "Email non disponible"}</span>
           </div>
+          {profileDetails.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-w-xl mx-auto pt-2">
+              {profileDetails.map((detail) => (
+                <div key={detail.label} className="rounded-lg border bg-muted/40 px-4 py-2 text-sm">
+                  <div className="text-xs text-muted-foreground">{detail.label}</div>
+                  <div className="font-medium break-words">{detail.value}</div>
+                </div>
+              ))}
+            </div>
+          )}
         </CardContent>
         <CardFooter className="flex flex-col sm:flex-row gap-4 justify-center">
           <Dialog open={editOpen} onOpenChange={setEditOpen}>
@@ -208,8 +256,7 @@ export default function ProfilePage() {
       <Card className="w-full">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Clock className="h-5 w-5" />
-            Connection History
+            <Clock className="h-5 w-5" /> Connection History
           </CardTitle>
         </CardHeader>
         <CardContent>

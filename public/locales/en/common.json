@@ -16,7 +16,8 @@
     "logout": "Logout",
     "login": "Log in",
     "signup": "Sign up",
-    "language": "Language"
+    "language": "Language",
+    "plansUpgrades": "Plans"
   },
   "footer": {
     "quickLinks": "Quick Links",

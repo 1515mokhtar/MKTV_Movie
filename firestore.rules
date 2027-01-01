@@ -1,55 +1,145 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Rule for users collection
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.admin == true;
+    }
+
+    // ------------------------------------------------------------------
+    // Donnees privees : uniquement via l'API Express (Admin SDK).
+    // Le navigateur n'a plus aucun acces direct a ces collections.
+    // ------------------------------------------------------------------
     match /users/{userId} {
-      // Main user document - only admin can write
-      allow read: if request.auth != null;
-      allow write: if request.auth != null && 
-                   request.resource.data.role is string &&
-                   request.resource.data.role.trim() == "admin";
-      
-      // Allow access to watchHistory subcollection
+      allow read, write: if false;
+
       match /watchHistory/{videoId} {
-        allow read, write: if request.auth != null && 
-                          request.auth.uid == userId;
+        allow read, write: if false;
+      }
+      match /historique/{docId} {
+        allow read, write: if false;
+      }
+      match /{subcollection=**} {
+        allow read, write: if false;
       }
     }
 
-    // Rule for movies collection
+    match /watchlist/{entryId} {
+      allow read, write: if false;
+    }
+
+    // Anciens emplacements d'historique et collections internes
+    match /watchHistory/{entryId} {
+      allow read, write: if false;
+    }
+    match /historique_watch/{entryId} {
+      allow read, write: if false;
+    }
+    match /userConnectionLogs/{entryId} {
+      allow read, write: if false;
+    }
+    match /passwordResetTokens/{entryId} {
+      allow read, write: if false;
+    }
+    match /subscriptions/{entryId} {
+      allow read, write: if false;
+    }
+    match /progress/{entryId} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Catalogue public : lecture seule pour les visiteurs.
+    // Les ecritures sont autorisees uniquement a un compte admin (custom claim).
+    // ------------------------------------------------------------------
     match /movies/{movieId} {
       allow read: if true;
-      allow write: if request.auth != null;
+      allow write: if isAdmin();
     }
 
-    // Rule for watchlist collection
-    match /watchlist/{entryId} {
-      // Permettre la lecture si l'utilisateur est connecté
-      allow read: if request.auth != null;
-      
-      // Permettre la création si l'utilisateur est connecté
-      allow create: if request.auth != null && 
-                   request.resource.data.userId == request.auth.uid;
-      
-      // Permettre la mise à jour si l'utilisateur est connecté et que l'entrée lui appartient
-      allow update: if request.auth != null && 
-                   resource.data.userId == request.auth.uid &&
-                   request.resource.data.userId == request.auth.uid;
-      
-      // Permettre la suppression si l'utilisateur est connecté et que l'entrée lui appartient
-      allow delete: if request.auth != null && 
-                   resource.data.userId == request.auth.uid;
+    match /genres/{genreId} {
+      allow read: if true;
+      allow write: if isAdmin();
     }
 
-    // Rule for comments
+    match /series/{seriesId} {
+      allow read: if true;
+      allow write: if isAdmin();
+
+      match /seasons/{seasonId} {
+        allow read: if true;
+        allow write: if isAdmin();
+
+        match /episodes/{episodeId} {
+          allow read: if true;
+          allow write: if isAdmin();
+        }
+      }
+
+      match /parts/{partId} {
+        allow read: if true;
+        allow write: if isAdmin();
+
+        match /episodes/{episodeId} {
+          allow read: if true;
+          allow write: if isAdmin();
+        }
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // Commentaires : lecture publique.
+    // Creation/suppression par l'auteur uniquement.
+    // Like/dislike : un utilisateur connecte peut incrementer le compteur
+    // et ajouter son propre UID, sans modifier le contenu.
+    // ------------------------------------------------------------------
     match /comments/{commentId} {
       allow read: if true;
-      allow create, update, delete: if request.auth != null;
+
+      allow create: if isSignedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.content is string
+        && request.resource.data.content.size() > 0
+        && request.resource.data.content.size() <= 1000
+        && request.resource.data.keys().hasOnly([
+             'movieId', 'uid', 'username', 'userPhoto', 'content',
+             'timestamp', 'likes', 'dislikes', 'userLikes', 'userDislikes', 'role'
+           ])
+        && request.resource.data.likes == 0
+        && request.resource.data.dislikes == 0
+        && request.resource.data.userLikes == []
+        && request.resource.data.userDislikes == [];
+
+      allow update: if isSignedIn() && (
+        (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likes', 'userLikes'])
+          && request.resource.data.likes == resource.data.likes + 1
+          && request.resource.data.userLikes.size() == resource.data.userLikes.size() + 1
+          && request.resource.data.userLikes.hasAll(resource.data.userLikes)
+          && request.auth.uid in request.resource.data.userLikes
+          && !(request.auth.uid in resource.data.userLikes)
+        )
+        ||
+        (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['dislikes', 'userDislikes'])
+          && request.resource.data.dislikes == resource.data.dislikes + 1
+          && request.resource.data.userDislikes.size() == resource.data.userDislikes.size() + 1
+          && request.resource.data.userDislikes.hasAll(resource.data.userDislikes)
+          && request.auth.uid in request.resource.data.userDislikes
+          && !(request.auth.uid in resource.data.userDislikes)
+        )
+      );
+
+      allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
     }
 
-    // Default deny all other access
+    // Refus par defaut de tout le reste
     match /{document=**} {
       allow read, write: if false;
     }
   }
-} 
+}

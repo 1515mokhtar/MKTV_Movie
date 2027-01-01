@@ -1,6 +1,6 @@
-// Change this URL to match your backend API base
-// Example: http://localhost:3000 for local, or https://yourdomain.com for production
+// Backend API base URL. Default: local Auth API on port 3001.
+// Override with NEXT_PUBLIC_API_BASE_URL in .env.local for other environments.
 
-const API_BASE_URL = 'http://localhost:3000';
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:3001';
 
-export default API_BASE_URL; 
+export default API_BASE_URL;

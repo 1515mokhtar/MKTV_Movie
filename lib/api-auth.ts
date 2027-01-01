@@ -3,8 +3,19 @@ import API_BASE_URL from './api_auth.config';
 // Types for API responses
 export interface User {
   id: string;
+  uid: string;
   name: string;
+  displayName?: string;
   email: string;
+  photoURL?: string;
+  profilePicture?: string;
+  preferences?: string;
+  birthday?: string;
+  phoneNumber?: string;
+  country?: string;
+  planType?: string;
+  planExpiration?: string;
+  role?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -60,52 +71,33 @@ export const isTokenExpired = (token: string): boolean => {
   }
 };
 
-// API request helper
-const apiRequest = async (
+// API request helper (authenticated with the application JWT)
+export const apiRequest = async (
   endpoint: string,
   options: RequestInit = {}
 ): Promise<any> => {
   const token = getToken();
-  const headers: HeadersInit = {
+  const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    ...options.headers,
+    ...((options.headers as Record<string, string>) || {}),
   };
 
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const fullUrl = `${API_BASE_URL}${endpoint}`;
-  console.log('API Request:', {
-    url: fullUrl,
-    method: options.method || 'GET',
-    headers,
-    body: options.body
-  });
-
-  const response = await fetch(fullUrl, {
+  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
     ...options,
     headers,
   });
 
-  console.log('API Response:', {
-    url: fullUrl,
-    status: response.status,
-    statusText: response.statusText,
-    ok: response.ok
-  });
-
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
-    console.error('API Error:', {
-      url: fullUrl,
-      status: response.status,
-      errorData
-    });
     throw new Error(errorData.message || `HTTP error! status: ${response.status}`);
   }
 
-  return response.json();
+  if (response.status === 204) return null;
+  return response.json().catch(() => null);
 };
 
 // Authentication API calls
@@ -118,59 +110,31 @@ export const authAPI = {
     });
   },
 
-  // Login user
+  // Login user (email/password)
   login: async (email: string, password: string): Promise<LoginResponse> => {
-    console.log('Attempting login for:', email);
     const response = await apiRequest('/auth/login', {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     });
-    
-    console.log('Login response:', response);
-    
-    // Store token on successful login
+
     if (response.token) {
       setToken(response.token);
-      console.log('Token stored successfully');
     }
-    
+
     return response;
   },
 
-  // Google OAuth login
-  googleLogin: async (): Promise<LoginResponse> => {
-    console.log('Initiating Google OAuth login');
+  // Google login: Firebase client sign-in produces an ID token, verified by the API
+  googleLogin: async (idToken: string): Promise<LoginResponse> => {
     const response = await apiRequest('/auth/google/login', {
       method: 'POST',
+      body: JSON.stringify({ idToken }),
     });
-    
-    console.log('Google login response:', response);
-    
-    // Store token on successful login
-    if (response.token) {
-      setToken(response.token);
-      console.log('Google token stored successfully');
-    }
-    
-    return response;
-  },
 
-  // Google OAuth callback
-  googleCallback: async (code: string): Promise<LoginResponse> => {
-    console.log('Processing Google OAuth callback');
-    const response = await apiRequest('/auth/google/callback', {
-      method: 'POST',
-      body: JSON.stringify({ code }),
-    });
-    
-    console.log('Google callback response:', response);
-    
-    // Store token on successful login
     if (response.token) {
       setToken(response.token);
-      console.log('Google callback token stored successfully');
     }
-    
+
     return response;
   },
 
@@ -181,7 +145,7 @@ export const authAPI = {
         method: 'POST',
       });
     } catch (error) {
-      console.error('Logout API error:', error);
+      console.error('Logout API error:', error instanceof Error ? error.message : 'unknown error');
     } finally {
       // Always remove token from localStorage
       removeToken();
@@ -221,28 +185,22 @@ export const userAPI = {
     });
   },
 
-  // Get current user (using token)
+  // Get the authenticated user's profile
   getCurrentUser: async (): Promise<User> => {
-    const token = getToken();
-    if (!token) throw new Error('No token');
-    // Decode the userId from the JWT token
-    const payload = JSON.parse(atob(token.split('.')[1]));
-    const userId = payload.userId || payload.id || payload.user_id || payload.sub;
-    if (!userId) throw new Error('No userId in token');
-    return await userAPI.getUser(userId);
+    return await apiRequest('/user/me');
   },
 
-  // Update user
-  updateUser: async (userId: string, userData: Partial<User>): Promise<User> => {
-    return apiRequest(`/user/${userId}`, {
+  // Update only the authenticated user's profile
+  updateUser: async (_userId: string, userData: Partial<User>): Promise<User> => {
+    return apiRequest('/user/me', {
       method: 'PUT',
       body: JSON.stringify(userData),
     });
   },
 
-  // Get user connection history
-  getConnectionHistory: async (userId: string): Promise<ConnectionLog[]> => {
-    return apiRequest(`/user/${userId}/connections`, {
+  // Get only the authenticated user's connection history
+  getConnectionHistory: async (_userId: string): Promise<ConnectionLog[]> => {
+    return apiRequest('/user/me/connections', {
       method: 'GET',
     });
   },

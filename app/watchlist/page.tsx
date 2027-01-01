@@ -1,9 +1,8 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { collection, query, where, getDocs, deleteDoc, doc } from "firebase/firestore"
-import { db } from "@/lib/firebase"
 import { useAuth } from "@/hooks/use-auth"
+import { watchlistService } from "@/app/services/watchlist"
 import { useToast } from "@/hooks/use-toast"
 import { Loader2, X, Image as ImageIcon } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -74,27 +73,24 @@ export default function WatchlistPage() {
     }
     setLoading(true)
     try {
-      const q = query(collection(db, "watchlist"), where("userId", "==", user.id))
-      const querySnapshot = await getDocs(q)
-      const watchlistData: WatchlistItem[] = querySnapshot.docs.map(docSnap => {
-        const data = docSnap.data()
-        return {
-          id: docSnap.id,
-          userId: data.userId || user.id,
-          movieId: data.movieId || "",
-          title: data.title || "Film sans titre",
-          posterPath: data.posterPath || "",
-          addedAt: data.addedAt || new Date().toISOString(),
-          releaseDate: data.releaseDate || "",
-          rating: data.rating || 0,
-          genres: Array.isArray(data.genres) ? data.genres : [],
-          description: data.description || "",
-          duration: data.duration || "",
-          urlmovie: data.urlmovie || "",
-          type: data.type || "movie" // Default to 'movie' if not specified
-        }
-      })
+      const response = await watchlistService.getWatchlist()
+      const watchlistData: WatchlistItem[] = (Array.isArray(response) ? response : []).map((data: any, index: number) => ({
+        id: data.id || String(index),
+        userId: data.userId || user.id,
+        movieId: data.movieId || "",
+        title: data.title || "Film sans titre",
+        posterPath: data.posterPath || "",
+        addedAt: data.addedAt || new Date().toISOString(),
+        releaseDate: data.releaseDate || "",
+        rating: data.rating || 0,
+        genres: Array.isArray(data.genres) ? data.genres : [],
+        description: data.description || "",
+        duration: data.duration || "",
+        urlmovie: data.urlmovie || "",
+        type: data.type || "movie" // Default to 'movie' if not specified
+      }))
       setWatchlist(watchlistData)
+      setError(null)
     } catch (error) {
       console.error("Error loading watchlist from Firebase:", error)
       setError("Erreur lors du chargement de votre watchlist")
@@ -109,12 +105,8 @@ export default function WatchlistPage() {
     try {
       setDeletingItemId(movieId)
       await new Promise(resolve => setTimeout(resolve, 300))
-      // Find the document with this movieId for this user
-      const q = query(collection(db, "watchlist"), where("userId", "==", user.id), where("movieId", "==", movieId))
-      const querySnapshot = await getDocs(q)
-      for (const docSnap of querySnapshot.docs) {
-        await deleteDoc(doc(db, "watchlist", docSnap.id))
-      }
+      // Suppression via l'API securisee (proprietaire uniquement)
+      await watchlistService.removeFromWatchlist(user.id, movieId)
       setWatchlist(watchlist.filter(item => item.movieId !== movieId))
       toast({
         title: "Film retiré",

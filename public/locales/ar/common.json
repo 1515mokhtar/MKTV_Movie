@@ -16,7 +16,8 @@
     "logout": "تسجيل الخروج",
     "login": "تسجيل الدخول",
     "signup": "إنشاء حساب",
-    "language": "اللغة"
+    "language": "اللغة",
+    "plansUpgrades": "الخطط"
   },
   "footer": {
     "quickLinks": "روابط سريعة",

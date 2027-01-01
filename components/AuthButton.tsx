@@ -1,51 +1,30 @@
 "use client"
 
-import { useState, useEffect } from "react"
-import { auth } from "@/lib/firebase"
-import { signInWithPopup, GoogleAuthProvider, signOut, type User } from "firebase/auth"
+import { useState } from "react"
+import { useAuth } from "@/app/contexts/AuthContext"
 import { motion } from "framer-motion"
 
 export default function AuthButton() {
-  const [user, setUser] = useState<User | null>(null)
+  const { user, loginWithGoogle, logout } = useAuth()
   const [error, setError] = useState<string | null>(null)
 
-  useEffect(() => {
-    const unsubscribe = auth.onAuthStateChanged((user) => {
-      setUser(user)
-    })
-    return () => unsubscribe()
-  }, [])
-
   const signIn = async () => {
-    const provider = new GoogleAuthProvider()
-
-    // Set the correct origin based on the current URL
-    let origin = window.location.origin
-    if (origin.includes("192.168.11.103")) {
-      origin = "http://my-local-movies.com:3000"
-    }
-
-    provider.setCustomParameters({
-      prompt: "select_account",
-      origin: origin,
-    })
-
     try {
-      await signInWithPopup(auth, provider)
+      await loginWithGoogle()
       setError(null)
     } catch (error: any) {
       console.error("Error signing in with Google", error)
-      if (error.code === "auth/unauthorized-domain") {
+      if (error?.code === "auth/unauthorized-domain") {
         setError("Unauthorized domain. Please ensure you're using localhost:3000 or my-local-movies.com:3000")
       } else {
-        setError("An error occurred while signing in. Please try again.")
+        setError(error?.message || "An error occurred while signing in. Please try again.")
       }
     }
   }
 
   const handleSignOut = async () => {
     try {
-      await signOut(auth)
+      await logout()
       setError(null)
     } catch (error) {
       console.error("Error signing out", error)
@@ -61,7 +40,7 @@ export default function AuthButton() {
         transition={{ duration: 0.3 }}
         className="flex items-center space-x-4"
       >
-        <img src={user.photoURL || undefined} alt={user.displayName || "User"} className="w-8 h-8 rounded-full" />
+        <span>{user.name || user.email}</span>
         <motion.button
           whileHover={{ scale: 1.05 }}
           whileTap={{ scale: 0.95 }}
@@ -100,4 +79,3 @@ export default function AuthButton() {
     </div>
   )
 }
-

@@ -16,7 +16,8 @@
     "logout": "Déconnexion",
     "login": "Connexion",
     "signup": "Inscription",
-    "language": "Langue"
+    "language": "Langue",
+    "plansUpgrades": "Formules"
   },
   "footer": {
     "quickLinks": "Liens rapides",

@@ -1,7 +1,9 @@
 "use client";
 
 import { createContext, useContext, useEffect, useState } from "react";
-import { authAPI, userAPI, getToken, removeToken, isTokenExpired, validateToken, User, setToken, verifyTokenWithAPI } from "@/lib/api-auth";
+import { auth } from "@/lib/firebase";
+import { GoogleAuthProvider, signInWithPopup, signOut as firebaseSignOut } from "firebase/auth";
+import { authAPI, userAPI, getToken, removeToken, isTokenExpired, setToken, verifyTokenWithAPI, User } from "@/lib/api-auth";
 
 interface AuthContextType {
   user: User | null;
@@ -10,6 +12,7 @@ interface AuthContextType {
   register: (name: string, email: string, password: string, country?: string) => Promise<void>;
   logout: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
+  refreshUser: () => Promise<User | null>;
   loading: boolean;
   showLoginPopup: boolean;
   setShowLoginPopup: (show: boolean) => void;
@@ -22,13 +25,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [showLoginPopup, setShowLoginPopup] = useState(false);
 
+  // Load the connected user's profile from the secured API (GET /user/me).
+  const refreshUser = async (): Promise<User | null> => {
+    const token = getToken();
+    if (!token) {
+      setUser(null);
+      return null;
+    }
+    const currentUser = await userAPI.getCurrentUser();
+    setUser(currentUser);
+    return currentUser;
+  };
+
   // Check token validity and auto-logout if expired
-  const checkTokenValidity = async () => {
+  const checkTokenValidity = async (): Promise<boolean> => {
     const token = getToken();
     if (!token) {
       setLoading(false);
       setUser(null);
-      return;
+      return false;
     }
 
     // Always verify with backend for security
@@ -38,17 +53,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(null);
       setShowLoginPopup(true);
       setLoading(false);
-      return;
+      return false;
     }
 
     try {
       const currentUser = await userAPI.getCurrentUser();
       setUser(currentUser);
+      return true;
     } catch (error) {
-      console.error("Token validation failed:", error);
+      console.error("Profile loading failed:", error instanceof Error ? error.message : "unknown error");
       removeToken();
       setUser(null);
       setShowLoginPopup(true);
+      return false;
     } finally {
       setLoading(false);
     }
@@ -76,74 +93,47 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const response = await authAPI.login(email, password);
       if (response.token) {
         setToken(response.token);
-        console.log('LOGIN: token saved to localStorage:', response.token);
-        // Immediately verify and fetch user info after login
-        await checkTokenValidity();
+        // Clear any previous Firebase web session to keep one identity.
+        await firebaseSignOut(auth).catch(() => {});
+        // Load the profile from GET /user/me so the Navbar updates at once.
+        const profileLoaded = await checkTokenValidity();
+        if (!profileLoaded) {
+          setShowLoginPopup(false);
+          throw new Error("Unable to load your profile. Please try again.");
+        }
       }
       setShowLoginPopup(false);
     } catch (error) {
-      console.error("Login error:", error);
+      console.error("Login error:", error instanceof Error ? error.message : "unknown error");
       throw error;
     }
   };
 
   const loginWithGoogle = async () => {
     try {
-      // Open Google OAuth popup
-      const width = 500;
-      const height = 600;
-      const left = window.screenX + (window.outerWidth - width) / 2;
-      const top = window.screenY + (window.outerHeight - height) / 2;
-      
-      const popup = window.open(
-        `${process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:3000'}/auth/google/login`,
-        'google-login',
-        `width=${width},height=${height},left=${left},top=${top}`
-      );
+      const provider = new GoogleAuthProvider();
+      const result = await signInWithPopup(auth, provider);
+      const idToken = await result.user.getIdToken();
 
-      if (!popup) {
-        throw new Error('Popup blocked. Please allow popups for this site.');
-      }
-
-      // Listen for message from popup
-      const response = await new Promise((resolve, reject) => {
-        const handleMessage = (event: MessageEvent) => {
-          if (event.origin !== (process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:3000')) {
-            return;
-          }
-
-          if (event.data.type === 'GOOGLE_LOGIN_SUCCESS') {
-            window.removeEventListener('message', handleMessage);
-            popup.close();
-            resolve(event.data);
-          } else if (event.data.type === 'GOOGLE_LOGIN_ERROR') {
-            window.removeEventListener('message', handleMessage);
-            popup.close();
-            reject(new Error(event.data.error));
-          }
-        };
-
-        window.addEventListener('message', handleMessage);
-
-        // Check if popup was closed manually
-        const checkClosed = setInterval(() => {
-          if (popup.closed) {
-            clearInterval(checkClosed);
-            window.removeEventListener('message', handleMessage);
-            reject(new Error('Login cancelled'));
-          }
-        }, 1000);
-      });
-
-      // Handle successful Google login
+      // The backend verifies the Firebase ID token with Firebase Admin SDK.
+      const response = await authAPI.googleLogin(idToken);
       if (response.token) {
         setToken(response.token);
-        console.log('GOOGLE LOGIN: token saved to localStorage:', response.token);
-        await checkTokenValidity();
+        const profileLoaded = await checkTokenValidity();
+        if (!profileLoaded) {
+          setShowLoginPopup(false);
+          throw new Error("Unable to load your profile. Please try again.");
+        }
       }
       setShowLoginPopup(false);
-    } catch (error) {
-      console.error("Google login error:", error);
+    } catch (error: any) {
+      console.error("Google login error:", error?.code || error?.message || "unknown error");
+      if (error?.code === "auth/popup-closed-by-user") {
+        throw new Error("Google login cancelled");
+      }
+      if (error?.code === "auth/popup-blocked") {
+        throw new Error("Popup blocked. Please allow popups for this site.");
+      }
       throw error;
     }
   };
@@ -152,7 +142,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await authAPI.register(name, email, password, country);
     } catch (error) {
-      console.error("Registration error:", error);
+      console.error("Registration error:", error instanceof Error ? error.message : "unknown error");
       throw error;
     }
   };
@@ -160,11 +150,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = async () => {
     try {
       await authAPI.logout();
-      setUser(null);
-      setShowLoginPopup(false);
     } catch (error) {
-      console.error("Logout error:", error);
-      // Even if API call fails, clear local state
+      console.error("Logout API error:", error instanceof Error ? error.message : "unknown error");
+    } finally {
+      // Clear API and Firebase sessions even if the API call fails.
+      try {
+        await firebaseSignOut(auth);
+      } catch (_) {
+        // Firebase session may not exist for email/password users.
+      }
       removeToken();
       setUser(null);
       setShowLoginPopup(false);
@@ -175,19 +169,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await authAPI.forgotPassword(email);
     } catch (error) {
-      console.error("Password reset error:", error);
+      console.error("Password reset error:", error instanceof Error ? error.message : "unknown error");
       throw error;
     }
   };
 
   return (
-    <AuthContext.Provider value={{ 
-      user, 
-      login, 
+    <AuthContext.Provider value={{
+      user,
+      login,
       loginWithGoogle,
       register,
-      logout, 
-      resetPassword, 
+      logout,
+      resetPassword,
+      refreshUser,
       loading,
       showLoginPopup,
       setShowLoginPopup
