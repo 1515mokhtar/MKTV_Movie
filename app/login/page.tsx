@@ -60,6 +60,10 @@ export default function Login() {
 
     try {
       await loginWithGoogle();
+      // The redirect flow leaves the page to Google; do not navigate during it.
+      if (typeof window !== "undefined" && window.sessionStorage.getItem('google_login_redirect_pending')) {
+        return;
+      }
       toast.success('Google login successful!');
       router.push('/');
     } catch (error: any) {

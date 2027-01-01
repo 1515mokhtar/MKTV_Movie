@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import { auth } from "@/lib/firebase";
-import { GoogleAuthProvider, signInWithPopup, signOut as firebaseSignOut } from "firebase/auth";
+import { GoogleAuthProvider, getRedirectResult, signInWithPopup, signInWithRedirect, signOut as firebaseSignOut, type User as FirebaseUser } from "firebase/auth";
 import { authAPI, userAPI, getToken, removeToken, isTokenExpired, setToken, verifyTokenWithAPI, User } from "@/lib/api-auth";
 
 interface AuthContextType {
@@ -19,6 +19,30 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType | null>(null);
+
+const GOOGLE_REDIRECT_PENDING_KEY = "google_login_redirect_pending";
+
+// Firebase signInWithPopup calls window.open directly. Some browsers and in-app
+// webviews remove window.open, and some extensions replace it. Detect this and
+// use the Firebase redirect flow instead.
+function isPopupAvailable(): boolean {
+  if (typeof window === "undefined") return false;
+  if (typeof window.open !== "function") return false;
+  try {
+    return Function.prototype.toString.call(window.open).includes("[native code]");
+  } catch {
+    return true;
+  }
+}
+
+function isPopupEnvironmentError(error: any): boolean {
+  if (error?.code === "auth/operation-not-supported-in-this-environment") return true;
+  if (error?.code === "auth/popup-blocked") return true;
+  return /window\.open is not a function|open is not a function/i.test(String(error?.message || ""));
+}
+
+// Handle the redirect result only once per page load.
+let googleRedirectCheckStarted = false;
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
@@ -74,6 +98,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Set up token expiry check interval
   useEffect(() => {
     checkTokenValidity();
+    handleGoogleRedirectResult();
 
     // Check token every 5 minutes
     const interval = setInterval(() => {
@@ -109,30 +134,67 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const loginWithGoogle = async () => {
-    try {
-      const provider = new GoogleAuthProvider();
-      const result = await signInWithPopup(auth, provider);
-      const idToken = await result.user.getIdToken();
+  // Exchange the Firebase ID token with the Auth API and load the profile.
+  const completeGoogleSignIn = async (firebaseUser: FirebaseUser) => {
+    const idToken = await firebaseUser.getIdToken();
 
-      // The backend verifies the Firebase ID token with Firebase Admin SDK.
-      const response = await authAPI.googleLogin(idToken);
-      if (response.token) {
-        setToken(response.token);
-        const profileLoaded = await checkTokenValidity();
-        if (!profileLoaded) {
-          setShowLoginPopup(false);
-          throw new Error("Unable to load your profile. Please try again.");
-        }
+    // The backend verifies the Firebase ID token with Firebase Admin SDK.
+    const response = await authAPI.googleLogin(idToken);
+    if (response.token) {
+      setToken(response.token);
+      const profileLoaded = await checkTokenValidity();
+      if (!profileLoaded) {
+        setShowLoginPopup(false);
+        throw new Error("Unable to load your profile. Please try again.");
       }
-      setShowLoginPopup(false);
+    }
+    setShowLoginPopup(false);
+  };
+
+  // Finish the Google redirect flow after the browser returns to the app.
+  const handleGoogleRedirectResult = async () => {
+    if (googleRedirectCheckStarted) return;
+    googleRedirectCheckStarted = true;
+    try {
+      const result = await getRedirectResult(auth);
+      if (typeof window !== "undefined") {
+        window.sessionStorage.removeItem(GOOGLE_REDIRECT_PENDING_KEY);
+      }
+      if (!result?.user) return;
+      await completeGoogleSignIn(result.user);
+      if (typeof window !== "undefined" && window.location.pathname === "/login") {
+        window.location.replace("/");
+      }
+    } catch (error: any) {
+      console.error("Google redirect login error:", error?.code || error?.message || "unknown error");
+    }
+  };
+
+  const startGoogleRedirect = async (provider: GoogleAuthProvider) => {
+    window.sessionStorage.setItem(GOOGLE_REDIRECT_PENDING_KEY, "1");
+    await signInWithRedirect(auth, provider);
+  };
+
+  const loginWithGoogle = async () => {
+    const provider = new GoogleAuthProvider();
+
+    // No usable window.open (webview, mobile browser, extension): use redirect.
+    if (!isPopupAvailable()) {
+      await startGoogleRedirect(provider);
+      return;
+    }
+
+    try {
+      const result = await signInWithPopup(auth, provider);
+      await completeGoogleSignIn(result.user);
     } catch (error: any) {
       console.error("Google login error:", error?.code || error?.message || "unknown error");
-      if (error?.code === "auth/popup-closed-by-user") {
-        throw new Error("Google login cancelled");
+      if (isPopupEnvironmentError(error)) {
+        await startGoogleRedirect(provider);
+        return;
       }
-      if (error?.code === "auth/popup-blocked") {
-        throw new Error("Popup blocked. Please allow popups for this site.");
+      if (error?.code === "auth/popup-closed-by-user" || error?.code === "auth/cancelled-popup-request") {
+        throw new Error("Google login cancelled");
       }
       throw error;
     }
