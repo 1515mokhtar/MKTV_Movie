@@ -1,6 +1,6 @@
 
 'use client'
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,7 +18,15 @@ export default function Login() {
   const [isLoading, setIsLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const router = useRouter();
-  const { login, loginWithGoogle, resetPassword } = useAuth();
+  const { login, loginWithGoogle, resetPassword, authError, clearAuthError } = useAuth();
+
+  // Show errors raised while finishing the Google redirect flow.
+  useEffect(() => {
+    if (!authError) return;
+    setError(authError);
+    toast.error(authError);
+    clearAuthError();
+  }, [authError]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,7 +69,13 @@ export default function Login() {
     try {
       await loginWithGoogle();
       // The redirect flow leaves the page to Google; do not navigate during it.
-      if (typeof window !== "undefined" && window.sessionStorage.getItem('google_login_redirect_pending')) {
+      let redirectPending = false;
+      try {
+        redirectPending = window.sessionStorage.getItem('google_login_redirect_pending') === '1';
+      } catch {
+        redirectPending = false;
+      }
+      if (redirectPending) {
         return;
       }
       toast.success('Google login successful!');

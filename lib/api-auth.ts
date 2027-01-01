@@ -71,6 +71,18 @@ export const isTokenExpired = (token: string): boolean => {
   }
 };
 
+// Error with the HTTP status, so callers can tell a rejected session (401/403)
+// from a temporary network or server failure (status 0 or 5xx).
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
 // API request helper (authenticated with the application JWT)
 export const apiRequest = async (
   endpoint: string,
@@ -86,14 +98,19 @@ export const apiRequest = async (
     headers.Authorization = `Bearer ${token}`;
   }
 
-  const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-    ...options,
-    headers,
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${endpoint}`, {
+      ...options,
+      headers,
+    });
+  } catch (error) {
+    throw new ApiError('Cannot reach the server. Check your connection and try again.', 0);
+  }
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
-    throw new Error(errorData.message || `HTTP error! status: ${response.status}`);
+    throw new ApiError(errorData.message || `HTTP error! status: ${response.status}`, response.status);
   }
 
   if (response.status === 204) return null;
@@ -223,7 +240,12 @@ export const validateToken = async (): Promise<boolean> => {
   }
 }; 
 
-export const verifyTokenWithAPI = async (token: string): Promise<boolean> => {
+// 'valid': the API accepted the token.
+// 'invalid': the API rejected the token (401/403/404): the session is over.
+// 'unreachable': network error or server error (5xx): the session must be kept.
+export type TokenCheckResult = 'valid' | 'invalid' | 'unreachable';
+
+export const verifyTokenWithAPI = async (token: string): Promise<TokenCheckResult> => {
   try {
     const response = await fetch(`${API_BASE_URL}/auth/verify`, {
       method: 'GET',
@@ -231,8 +253,10 @@ export const verifyTokenWithAPI = async (token: string): Promise<boolean> => {
         'Authorization': `Bearer ${token}`,
       },
     });
-    return response.ok;
+    if (response.ok) return 'valid';
+    if (response.status === 401 || response.status === 403 || response.status === 404) return 'invalid';
+    return 'unreachable';
   } catch {
-    return false;
+    return 'unreachable';
   }
 }; 
